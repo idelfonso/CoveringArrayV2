@@ -1,0 +1,22 @@
+# CMake build tree (includes FetchContent-fetched GoogleTest source)
+build/
+build-*/
+
+# Compiler / editor artifacts
+*.o
+*.obj
+*.a
+*.so
+compile_commands.json
+.cache/
+
+# Per-run output from the CLI's --write-missing
+*.missing
+
+# Per-run output from the CLI's construct/kleitman-spencer-* commands
+data/output/
+out*/
+
+# Editor/IDE
+.vscode/
+.idea/

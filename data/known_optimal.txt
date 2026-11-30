@@ -1,0 +1,81 @@
+# Known-optimal covering array sizes CA(N; t, k, v), for comparing
+# constructors' output against.
+#
+# Each row's N is the smallest row count for which a CA(N; t, k, v) is
+# known to exist -- established by exhaustive search over isomorphism
+# classes, not derived from any general constructive family with a
+# closed-form optimal N. See data/orderly_algorithm_results.txt: its
+# Classes column is > 0 at this (t, k, v)'s N and 0 at N - 1, which is
+# exactly what shows both that N suffices and that N - 1 does not.
+#
+# (t, k, v) = (2, k, 2) is deliberately absent: that family already has
+# a closed-form optimal N (see covarray::kleitman_spencer_optimal_rows()
+# / include/covarray/kleitman_spencer.hpp), so no exhaustive search was
+# needed or run for it.
+#
+# Format: N t k v
+N	t	k	v
+8	3	3	2
+8	3	4	2
+10	3	5	2
+12	3	6	2
+12	3	7	2
+12	3	8	2
+12	3	9	2
+12	3	10	2
+12	3	11	2
+15	3	12	2
+16	3	13	2
+16	3	14	2
+17	3	15	2
+17	3	16	2
+18	3	17	2
+18	3	18	2
+18	3	19	2
+18	3	20	2
+16	4	4	2
+16	4	5	2
+21	4	6	2
+24	4	7	2
+24	4	8	2
+24	4	9	2
+24	4	10	2
+24	4	11	2
+24	4	12	2
+32	4	13	2
+32	5	5	2
+32	5	6	2
+42	5	7	2
+52	5	8	2
+54	5	9	2
+64	6	6	2
+64	6	7	2
+85	6	8	2
+9	2	2	3
+9	2	3	3
+9	2	4	3
+11	2	5	3
+12	2	6	3
+12	2	7	3
+13	2	8	3
+13	2	9	3
+14	2	10	3
+15	2	11	3
+15	2	12	3
+15	2	13	3
+15	2	14	3
+15	2	15	3
+15	2	16	3
+15	2	17	3
+15	2	18	3
+15	2	19	3
+15	2	20	3
+27	3	3	3
+27	3	4	3
+16	2	2	4
+16	2	3	4
+16	2	4	4
+16	2	5	4
+19	2	6	4
+21	2	7	4
+64	3	4	4
