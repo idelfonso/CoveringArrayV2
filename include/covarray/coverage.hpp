@@ -90,6 +90,8 @@ struct verify_result {
 //             not collecting missing-tuple detail.
 // Returns a verify_result summarizing the outcome; see verify_options for
 // how `options` shapes what it contains.
+// Throws std::invalid_argument if `a` has a symbol outside `[0, v]` (see
+// array::validate_symbols()).
 // Throws std::overflow_error if `v^t` does not fit in `std::size_t`.
 [[nodiscard]] verify_result verify_fast(const array& a, const verify_options& options = {});
 

@@ -129,6 +129,14 @@ TEST(coverage, TupleSpaceOverflowThrows) {
     EXPECT_THROW((void)covarray::verify_fast(a), std::overflow_error);
 }
 
+TEST(coverage, InvalidSymbolThrows) {
+    // operator() is unchecked, so this is the one way to get a value
+    // outside [0, v] into an array without going through read_array().
+    covarray::array a(2, 2, 2, 2);
+    a(0, 0) = 5;  // out of range: v = 2, so valid symbols are 0, 1, 2 (wildcard).
+    EXPECT_THROW((void)covarray::verify_fast(a), std::invalid_argument);
+}
+
 TEST(coverage, TrivialStrengthZeroAlwaysPasses) {
     const covarray::array a(0, 4, 3, 0);
     const covarray::verify_result result = covarray::verify_fast(a);

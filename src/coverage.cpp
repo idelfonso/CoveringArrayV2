@@ -100,6 +100,8 @@ void mark_row(const std::vector<std::size_t>& combo,
 }  // namespace
 
 verify_result verify_fast(const array& a, const verify_options& options) {
+    a.validate_symbols();
+
     verify_result result;
     result.is_covering_array = true;
 
