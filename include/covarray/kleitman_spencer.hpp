@@ -33,8 +33,7 @@
 // columns, including the fewest-rows one.
 //
 // This covers exactly the single point (t, v) = (2, 2) of the parameter
-// space -- see covarray::sa_construct() (covarray/construct.hpp) for a
-// general-purpose (but not provably optimal) constructor.
+// space.
 #ifndef COVARRAY_KLEITMAN_SPENCER_HPP
 #define COVARRAY_KLEITMAN_SPENCER_HPP
 
