@@ -55,6 +55,35 @@ are only encoded in the filename, and the first line is just `N`), and
 don't-care cells, written by NIST as `-`, were replaced with this project's
 wildcard value `v`.
 
+## data/colbourn_tables
+
+Best-known covering array sizes CA(N; t, k, v), one file per `(t, v)` pair
+(`ca_t<t>_v<v>.txt`, e.g. `ca_t2_v2.txt` is `t=2, v=2`), covering `t=2..6`
+and `v=2..25`. Scraped from the Colbourn covering array tables
+(https://web.archive.org/web/20201127133425/http://www.public.asu.edu/~ccolbou/src/tabby/catable.html,
+see the `# source:` comment line at the top of each file for that `(t, v)` 
+pair's exact URL and Wayback Machine snapshot date).
+
+### File format
+
+Tab-separated, one row per `k`: `k N source`. `N` is the smallest known
+row count for a CA(N; t, k, v) at that `k`; `source` is free-text naming
+the construction method that produced it (often empty — not every entry
+in the original tables cites one), e.g. `orthogonal array`, `Incomplete
+Transversal Design`, `simulated annealing (Torres-Jimenez)`, or a
+covering-perfect-hash-family variant such as `Restricted CPHF Sim
+Annealing (TJ-IM)` (optionally followed by one or more ` fuse` suffixes,
+denoting a further fusion step applied on top of that construction).
+`#` comment lines at the top of each file give the source URL; there is
+no header line before the `k N source` row.
+
+This is not itself a covering array file — like `data/known_optimal.txt`
+below, it is a sizes-only reference for comparing a constructor's output
+against, not an array to feed to `covarray_cli verify`. Unlike
+`data/known_optimal.txt`, most of these `N` values are best-known upper
+bounds, not proven-optimal: a constructor beating one is a genuine
+improvement on the literature, not a bug.
+
 ## data/nist_ipogf_sizes.txt
 
 A reference table of covering array sizes CA(N; t, k, v) published in the
