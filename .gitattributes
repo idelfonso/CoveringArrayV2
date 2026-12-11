@@ -1,0 +1,4 @@
+# Keep line endings as LF in the repository and in every checkout, whatever
+# core.autocrlf says, so Windows and Linux builds see identical files.
+# Git detects binary files itself with text=auto.
+* text=auto eol=lf
