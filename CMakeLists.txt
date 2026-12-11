@@ -98,9 +98,12 @@ configure_file(
 # -----------------------------------------------------------------------------
 add_library(covarray STATIC
   src/array.cpp
+  src/combination.cpp
   src/coverage.cpp
+  src/dda.cpp
   src/io.cpp
   src/kleitman_spencer.cpp
+  src/tuple.cpp
 )
 
 target_include_directories(covarray PUBLIC
@@ -136,9 +139,12 @@ if(COVARRAY_BUILD_TESTS)
 
   add_executable(covarray_tests
     tests/test_array.cpp
+    tests/test_combination.cpp
     tests/test_coverage.cpp
+    tests/test_dda.cpp
     tests/test_io.cpp
     tests/test_kleitman_spencer.cpp
+    tests/test_tuple.cpp
   )
   target_link_libraries(covarray_tests PRIVATE covarray gtest_main covarray_warnings)
 

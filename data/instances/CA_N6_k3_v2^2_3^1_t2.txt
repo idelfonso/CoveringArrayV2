@@ -1,0 +1,8 @@
+c MCA(6; 2, 2^2 3^1) -- hand-built mixed-level covering array: two 2-symbol columns, one 3-symbol column
+6 3 2^2 3^1 2
+0 0 0
+0 1 1
+0 0 2
+1 1 0
+1 0 1
+1 1 2

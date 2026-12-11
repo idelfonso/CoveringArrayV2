@@ -1,60 +1,26 @@
 #include "covarray/coverage.hpp"
 
 #include <covarray/array.hpp>
+#include <covarray/combination.hpp>
+#include <covarray/tuple.hpp>
 
 #include <algorithm>
 #include <format>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <stdexcept>
 
 namespace covarray {
 
 namespace {
 
-// idx = values[0] * v^(t-1) + values[1] * v^(t-2) + ... + values[t-1].
-[[nodiscard]] std::size_t encode_tuple(const std::vector<symbol_type>& values,
-                                       std::size_t v) noexcept {
-    std::size_t idx = 0;
-    for (const symbol_type value : values) {
-        idx = (idx * v) + value;
-    }
-    return idx;
-}
-
-// Inverse of encode_tuple.
-[[nodiscard]] tuple_values decode_tuple(std::size_t idx, std::size_t t, std::size_t v) {
-    tuple_values values(t);
-    for (std::size_t i = t; i-- > 0;) {
-        values[i] = static_cast<symbol_type>(idx % v);
-        idx /= v;
-    }
-    return values;
-}
-
-// Advances `combo` (t strictly increasing indices into [0, k)) to the next
-// combination in lexicographic order; returns false once there is none.
-[[nodiscard]] bool next_combination(std::vector<std::size_t>& combo, std::size_t k) {
-    const std::size_t t = combo.size();
-    std::size_t i = t;
-    while (i > 0) {
-        --i;
-        if (combo[i] < k - t + i) {
-            ++combo[i];
-            for (std::size_t j = i + 1; j < t; ++j) {
-                combo[j] = combo[j - 1] + 1;
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
 // Marks the tuple that row `row` covers for the column combination `combo`,
 // given `a`'s columns pre-transposed into `columns_major` (column c occupies
-// columns_major[c * n .. c * n + n)). A row with a wildcard in any of the
-// chosen columns is ignored outright: it covers nothing for this
-// combination. Only symbols in [0, v-1] ever cover a tuple.
+// columns_major[c * n .. c * n + n)). A row with a wildcard (that column's
+// own order, `levels[c]`) in any of the chosen columns is ignored outright:
+// it covers nothing for this combination. Only symbols in [0, v_c-1] ever
+// cover a tuple.
 //
 // `tuple_scratch` (size t) is owned by the caller and reused across every
 // row and every combination, so this hot loop allocates nothing.
@@ -62,21 +28,20 @@ void mark_row(const std::vector<std::size_t>& combo,
               std::size_t row,
               std::size_t n,
               const std::vector<symbol_type>& columns_major,
-              symbol_type wildcard,
-              std::size_t v,
+              std::span<const std::size_t> levels,
               std::vector<symbol_type>& tuple_scratch,
               std::vector<bool>& covered,
               std::size_t& covered_count) {
     const std::size_t t = combo.size();
     for (std::size_t i = 0; i < t; ++i) {
         const symbol_type value = columns_major[(combo[i] * n) + row];
-        if (value == wildcard) {
+        if (value == levels[combo[i]]) {
             return;
         }
         tuple_scratch[i] = value;
     }
 
-    const std::size_t idx = encode_tuple(tuple_scratch, v);
+    const std::size_t idx = encode_tuple(tuple_scratch, combo, levels);
     if (!covered[idx]) {
         covered[idx] = true;
         ++covered_count;
@@ -85,13 +50,13 @@ void mark_row(const std::vector<std::size_t>& combo,
 
 [[nodiscard]] missing_combination make_missing_combination(const std::vector<std::size_t>& combo,
                                                            const std::vector<bool>& covered,
-                                                           std::size_t v) {
+                                                           std::size_t space,
+                                                           std::span<const std::size_t> levels) {
     missing_combination result;
     result.columns = combo;
-    const std::size_t t = combo.size();
-    for (std::size_t idx = 0; idx < covered.size(); ++idx) {
+    for (std::size_t idx = 0; idx < space; ++idx) {
         if (!covered[idx]) {
-            result.tuples.push_back(decode_tuple(idx, t, v));
+            result.tuples.push_back(decode_tuple(idx, combo, levels));
         }
     }
     return result;
@@ -107,7 +72,7 @@ verify_result verify_fast(const array& a, const verify_options& options) {
 
     const std::size_t k = a.columns();
     const std::size_t t = a.strength();
-    const std::size_t v = a.order();
+    const std::span<const std::size_t> levels = a.levels();
     const std::size_t n = a.rows();
 
     // t == 0 means "no columns are required to agree on anything": the one
@@ -118,13 +83,11 @@ verify_result verify_fast(const array& a, const verify_options& options) {
         return result;
     }
 
-    std::size_t tuple_space = 1;
-    for (std::size_t i = 0; i < t; ++i) {
-        if (tuple_space > (std::numeric_limits<std::size_t>::max() / v)) {
-            throw std::overflow_error("covarray::verify_fast: v^t overflows std::size_t");
-        }
-        tuple_space *= v;
-    }
+    // The largest tuple space any combination can have is the product of the
+    // t largest column orders. Checking that one bound up front means no
+    // combination can overflow later, and the scratch bitset is sized once
+    // for the worst case. For a uniform array this is just v^t.
+    const std::size_t max_space = max_tuple_space(levels, t);
 
     // Column-major transpose, built once. The algorithm below re-reads every
     // column up to C(k - 1, t - 1) times (once per combination containing it);
@@ -138,36 +101,31 @@ verify_result verify_fast(const array& a, const verify_options& options) {
         }
     }
 
-    const symbol_type wildcard = a.wildcard();
+    std::vector<std::size_t> combo = first_combination(t);
 
-    std::vector<std::size_t> combo(t);
-    for (std::size_t i = 0; i < t; ++i) {
-        combo[i] = i;
-    }
-
-    std::vector<bool> covered(tuple_space);
+    std::vector<bool> covered(max_space);
     std::vector<symbol_type> tuple_scratch(t);
 
     bool has_combo = true;
     while (has_combo) {
-        std::fill(covered.begin(), covered.end(), false);
+        const std::size_t space = tuple_space(combo, levels);
+        std::fill_n(covered.begin(), space, false);
         std::size_t covered_count = 0;
 
         // The loop condition is the whole point: once covered_count reaches
-        // tuple_space, every v^t tuple has been seen and the remaining rows have
+        // space, every tuple of this combination has been seen and the remaining rows have
         // nothing left to contribute.
-        for (std::size_t r = 0; r < n && covered_count < tuple_space; ++r) {
-            mark_row(
-                combo, r, n, columns_major, wildcard, v, tuple_scratch, covered, covered_count);
+        for (std::size_t r = 0; r < n && covered_count < space; ++r) {
+            mark_row(combo, r, n, columns_major, levels, tuple_scratch, covered, covered_count);
         }
 
         ++result.combinations_checked;
-        if (covered_count < tuple_space) {
+        if (covered_count < space) {
             result.is_covering_array = false;
             ++result.combinations_with_missing;
-            result.missing_tuples_total += tuple_space - covered_count;
+            result.missing_tuples_total += space - covered_count;
             if (options.collect_missing) {
-                result.missing.push_back(make_missing_combination(combo, covered, v));
+                result.missing.push_back(make_missing_combination(combo, covered, space, levels));
             }
             if (!options.check_all_combinations) {
                 break;
@@ -191,8 +149,13 @@ std::string summarize(const verify_result& result) {
 }
 
 std::string missing_report_filename(const array& a) {
-    return std::format(
-        "N{}k{}v{}^{}t{}.missing", a.rows(), a.columns(), a.order(), a.columns(), a.strength());
+    // levels_string() with '_' separators: `v2^3` for a uniform array,
+    // `v2^3_3^2` for a mixed-level one.
+    return std::format("N{}k{}v{}t{}.missing",
+                       a.rows(),
+                       a.columns(),
+                       levels_string(a, '_'),
+                       a.strength());
 }
 
 void write_missing(const std::filesystem::path& path, const array& a, const verify_result& result) {
@@ -202,10 +165,10 @@ void write_missing(const std::filesystem::path& path, const array& a, const veri
     }
 
     out << "# covarray missing-tuple report\n"
-        << "# N=" << a.rows() << " k=" << a.columns() << " v=" << a.order() << " t=" << a.strength()
-        << "\n"
-        << "# columns are 0-indexed; symbols are 0-indexed (wildcard = "
-        << static_cast<unsigned>(a.wildcard()) << ")\n"
+        << "# N=" << a.rows() << " k=" << a.columns() << " v=" << levels_string(a)
+        << " t=" << a.strength() << "\n"
+        << "# columns are 0-indexed; symbols are 0-indexed (a column's wildcard is its own "
+           "order, v)\n"
         << "# one block per deficient column combination: a header line naming its\n"
         << "# columns and how many tuples it is missing, then one line per missing\n"
         << "# tuple listing its symbols in the same column order.\n";

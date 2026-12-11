@@ -11,6 +11,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace covarray {
 
@@ -110,28 +111,53 @@ array read_array(std::istream& in) {
     const std::string k_token = tokens.next("k");
     const std::size_t k = parse_field(k_token, "k", tokens.line());
 
-    const std::string vk_token = tokens.next("v^k");
-    const std::size_t vk_line = tokens.line();
-    const std::size_t caret = vk_token.find('^');
-    if (caret == std::string::npos) {
-        throw std::runtime_error(std::format(
-            "covarray: line {}: header field 3 must be 'v^k', got '{}'", vk_line, vk_token));
+    // One or more `v^m` groups (m columns of order v, in column order), then
+    // t. The first token without a '^' ends the groups and is t. A uniform
+    // array is the single group `v^k`.
+    std::vector<std::size_t> levels;
+    bool saw_group = false;
+    std::size_t t = 0;
+    for (bool have_t = false; !have_t;) {
+        const std::string token = tokens.next(saw_group ? "t" : "v^k");
+        const std::size_t token_line = tokens.line();
+        const std::size_t caret = token.find('^');
+
+        if (caret == std::string::npos) {
+            if (!saw_group) {
+                throw std::runtime_error(std::format(
+                    "covarray: line {}: header field 3 must be 'v^k', got '{}'", token_line, token));
+            }
+            t = parse_field(token, "t", token_line);
+            have_t = true;
+            continue;
+        }
+
+        const std::size_t v = parse_field(token.substr(0, caret), "v", token_line);
+        const std::size_t count =
+            parse_field(token.substr(caret + 1), "exponent of v^m", token_line);
+        saw_group = true;
+        if (v < 1 || v > max_order) {
+            throw std::invalid_argument(std::format(
+                "covarray: line {}: order v = {} is out of range [1, {}]", token_line, v, max_order));
+        }
+        if (count > k - levels.size()) {
+            throw std::runtime_error(std::format(
+                "covarray: line {}: the exponents in the order list exceed the column count k ({})",
+                token_line,
+                k));
+        }
+        levels.insert(levels.end(), count, v);
     }
-    const std::size_t v = parse_field(vk_token.substr(0, caret), "v", vk_line);
-    const std::size_t exponent =
-        parse_field(vk_token.substr(caret + 1), "exponent of v^k", vk_line);
-    if (exponent != k) {
+    if (levels.size() != k) {
         throw std::runtime_error(std::format(
-            "covarray: line {}: exponent in 'v^k' ({}) does not match the column count k ({})",
-            vk_line,
-            exponent,
+            "covarray: line {}: the exponents in the order list sum to {}, not the column count k "
+            "({})",
+            tokens.line(),
+            levels.size(),
             k));
     }
 
-    const std::string t_token = tokens.next("t");
-    const std::size_t t = parse_field(t_token, "t", tokens.line());
-
-    array result(n, k, v, t);
+    array result(n, levels, t);
     for (std::size_t r = 0; r < n; ++r) {
         for (std::size_t c = 0; c < k; ++c) {
             const std::string token = tokens.next(std::format("matrix entry (row {}, column {})", r, c));
@@ -143,14 +169,14 @@ array read_array(std::istream& in) {
                 throw std::runtime_error(std::format(
                     "covarray: line {}: row {}, column {}: not an integer: '{}'", entry_line, r, c, token));
             }
-            if (value < 0 || value > static_cast<long long>(v)) {
+            if (value < 0 || value > static_cast<long long>(levels[c])) {
                 throw std::invalid_argument(std::format(
                     "covarray: line {}: row {}, column {}: symbol {} is out of range [0, {}]",
                     entry_line,
                     r,
                     c,
                     value,
-                    v));
+                    levels[c]));
             }
             result(r, c) = static_cast<symbol_type>(value);
         }
@@ -167,8 +193,7 @@ array read_array(const std::filesystem::path& path) {
 }
 
 void write_array(std::ostream& out, const array& a) {
-    out << a.rows() << ' ' << a.columns() << ' ' << a.order() << '^' << a.columns() << ' '
-        << a.strength() << '\n';
+    out << a.rows() << ' ' << a.columns() << ' ' << levels_string(a) << ' ' << a.strength() << '\n';
     for (std::size_t r = 0; r < a.rows(); ++r) {
         const auto row = a.row(r);
         for (std::size_t c = 0; c < row.size(); ++c) {

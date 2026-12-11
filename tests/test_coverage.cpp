@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -112,8 +113,8 @@ TEST(coverage, WildcardRowIsIgnored) {
     // Two rows, v = 2: row 0 has a wildcard and so covers nothing; row 1 only
     // covers (0, 0). The pair (1, 1) is never covered by either row.
     covarray::array a(2, 2, 2, 2);
-    a(0, 0) = a.wildcard();
-    a(0, 1) = a.wildcard();
+    a(0, 0) = a.wildcard(0);
+    a(0, 1) = a.wildcard(1);
     a(1, 0) = 0;
     a(1, 1) = 0;
 
@@ -157,6 +158,105 @@ TEST(Summarize, ReportsCountsWithNoLocation) {
     // No column index or tuple value is named.
     EXPECT_EQ(summary.find("column 0"), std::string::npos);
     EXPECT_EQ(summary.find("tuple ("), std::string::npos);
+}
+
+// MCA(6; 2, 2^2 3^1): the columns in the order {2, 2, 3}. Row i is
+// (a, b, c); every pair of columns covers all of its 4 / 6 / 6 tuples.
+covarray::array mixed_ca_2_2_3() {
+    covarray::array a(6, std::vector<std::size_t>{2, 2, 3}, 2);
+    const covarray::symbol_type rows[6][3] = {
+        {0, 0, 0},
+        {0, 1, 1},
+        {0, 0, 2},
+        {1, 1, 0},
+        {1, 0, 1},
+        {1, 1, 2},
+    };
+    for (std::size_t r = 0; r < 6; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            a(r, c) = rows[r][c];
+        }
+    }
+    return a;
+}
+
+TEST(MixedCoverage, AcceptsAValidMixedLevelArray) {
+    const covarray::verify_result result = covarray::verify_fast(mixed_ca_2_2_3());
+    EXPECT_TRUE(result.is_covering_array);
+    EXPECT_EQ(result.combinations_checked, 3u);
+}
+
+TEST(MixedCoverage, ColumnOrderDoesNotMatterToTheCheck) {
+    // Same array with the columns permuted to (a, c, b): orders {2, 3, 2}, so
+    // the mixed-radix encoding runs over a different radix sequence.
+    const covarray::array src = mixed_ca_2_2_3();
+    covarray::array a(6, std::vector<std::size_t>{2, 3, 2}, 2);
+    for (std::size_t r = 0; r < 6; ++r) {
+        a(r, 0) = src(r, 0);
+        a(r, 1) = src(r, 2);
+        a(r, 2) = src(r, 1);
+    }
+    EXPECT_TRUE(covarray::verify_fast(a).is_covering_array);
+}
+
+TEST(MixedCoverage, ReportsTheMissingTupleInTheRightRadix) {
+    // Orders {2, 3}: dropping row (1, 2) leaves exactly that tuple missing.
+    covarray::array a(5, std::vector<std::size_t>{2, 3}, 2);
+    const covarray::symbol_type rows[5][2] = {{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 1}};
+    for (std::size_t r = 0; r < 5; ++r) {
+        a(r, 0) = rows[r][0];
+        a(r, 1) = rows[r][1];
+    }
+
+    covarray::verify_options options;
+    options.collect_missing = true;
+    const covarray::verify_result result = covarray::verify_fast(a, options);
+    EXPECT_FALSE(result.is_covering_array);
+    EXPECT_EQ(result.missing_tuples_total, 1u);
+    ASSERT_EQ(result.missing.size(), 1u);
+    ASSERT_EQ(result.missing.front().tuples.size(), 1u);
+    const covarray::tuple_values expected{1, 2};
+    EXPECT_EQ(result.missing.front().tuples.front(), expected);
+}
+
+TEST(MixedCoverage, EachColumnHasItsOwnWildcard) {
+    // Orders {2, 3}: symbol 2 is a wildcard in column 0 but a real symbol in
+    // column 1, and 3 is the wildcard in column 1.
+    covarray::array a(7, std::vector<std::size_t>{2, 3}, 2);
+    const covarray::symbol_type rows[7][2] = {
+        {0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 1}, {1, 2},
+        {2, 3},  // wildcard in both columns: covers nothing, but is a legal row
+    };
+    for (std::size_t r = 0; r < 7; ++r) {
+        a(r, 0) = rows[r][0];
+        a(r, 1) = rows[r][1];
+    }
+    EXPECT_TRUE(covarray::verify_fast(a).is_covering_array);
+
+    // Replacing (1, 2) by a column-1 wildcard must now leave it missing.
+    a(5, 1) = a.wildcard(1);
+    EXPECT_FALSE(covarray::verify_fast(a).is_covering_array);
+}
+
+TEST(MixedCoverage, SymbolAboveItsOwnColumnsOrderThrows) {
+    covarray::array a(1, std::vector<std::size_t>{2, 3}, 2);
+    a(0, 0) = 3;  // legal in column 1, not in column 0
+    EXPECT_THROW((void)covarray::verify_fast(a), std::invalid_argument);
+}
+
+TEST(MixedCoverage, OverflowIsJudgedOnTheLargestColumnsOnly) {
+    // 30 columns of order 255 and strength 30 overflows, as in the uniform case.
+    const covarray::array big(1, std::vector<std::size_t>(30, 255), 30);
+    EXPECT_THROW((void)covarray::verify_fast(big), std::overflow_error);
+
+    // Many order-255 columns but strength 2: the bound is 255^2, no overflow.
+    const covarray::array wide(1, std::vector<std::size_t>(30, 255), 2);
+    EXPECT_NO_THROW((void)covarray::verify_fast(wide));
+}
+
+TEST(MissingReportFilename, MixedLevelUsesTheGroupedOrders) {
+    const covarray::array a(6, std::vector<std::size_t>{2, 2, 3}, 2);
+    EXPECT_EQ(covarray::missing_report_filename(a), "N6k3v2^2_3^1t2.missing");
 }
 
 TEST(MissingReportFilename, MatchesTheProjectsHeaderFormat) {

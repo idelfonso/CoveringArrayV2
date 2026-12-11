@@ -4,7 +4,8 @@
 // Algorithm:
 //
 // verify_fast() checks every `C(k, t)` combination of columns covers all
-// `v^t` tuples, with two optimizations needed to make a large `C(k, t)`
+// of that combination's tuples (`v^t` for a uniform array; for a mixed-level
+// one, the product of the combination's own column orders), with two optimizations needed to make a large `C(k, t)`
 // tractable:
 //   - Column-major transpose: covarray::array stores rows contiguously
 //     (a project-wide convention), but this algorithm re-reads the same
@@ -24,7 +25,7 @@
 //
 // Wildcards:
 //
-// A row with array::wildcard() in any of the `t` chosen columns is ignored
+// A row with array::wildcard(col) in any of the `t` chosen columns is ignored
 // outright for that combination: it covers no tuple at all. Only symbols in
 // `[0, v-1]` ever satisfy a `v^t` tuple.
 //
@@ -41,6 +42,7 @@
 #define COVARRAY_COVERAGE_HPP
 
 #include <covarray/array.hpp>
+#include <covarray/tuple.hpp>
 
 #include <cstddef>
 #include <filesystem>
@@ -49,14 +51,10 @@
 
 namespace covarray {
 
-// One missing t-tuple, in the column order of the missing_combination it
-// belongs to.
-using tuple_values = std::vector<symbol_type>;
-
 // One `C(k, t)` column combination that does not cover every `v^t` tuple.
 struct missing_combination {
     std::vector<std::size_t> columns;  // t strictly increasing 0-based column indices.
-    std::vector<tuple_values> tuples;  // Every tuple this combination fails to cover.
+    std::vector<tuple_values> tuples;  // Every tuple this combination fails to cover (see tuple.hpp).
 };
 
 // Behavior switches for verify_fast(), one-to-one with the `covarray_cli
@@ -90,9 +88,10 @@ struct verify_result {
 //             not collecting missing-tuple detail.
 // Returns a verify_result summarizing the outcome; see verify_options for
 // how `options` shapes what it contains.
-// Throws std::invalid_argument if `a` has a symbol outside `[0, v]` (see
-// array::validate_symbols()).
-// Throws std::overflow_error if `v^t` does not fit in `std::size_t`.
+// Throws std::invalid_argument if `a` has a symbol outside its column's
+// `[0, v_c]` (see array::validate_symbols()).
+// Throws std::overflow_error if the product of the `t` largest column orders
+// (`v^t` for a uniform array) does not fit in `std::size_t`.
 [[nodiscard]] verify_result verify_fast(const array& a, const verify_options& options = {});
 
 // A one-line, location-free summary of `result`: how many of the
@@ -101,7 +100,9 @@ struct verify_result {
 [[nodiscard]] std::string summarize(const verify_result& result);
 
 // The canonical missing-tuple report filename for `a`:
-// `N<rows>k<columns>v<order>^<columns>t<strength>.missing`.
+// `N<rows>k<columns>v<orders>t<strength>.missing`, where `<orders>` is
+// `v^k` for a uniform array (e.g. `2^3`) or, for a mixed-level one, its
+// `v^m` groups joined by `_` (e.g. `2^2_3^1`; see levels_string()).
 [[nodiscard]] std::string missing_report_filename(const array& a);
 
 // Writes every combination in `result.missing` to `path`: one block

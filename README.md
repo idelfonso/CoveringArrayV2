@@ -5,9 +5,13 @@ A C++ library and CLI for manipulating covering arrays.
 ## Layout
 
 - `include/covarray/`, `src/` — the `covarray` library: the array type
-  (`array.hpp`), coverage checking (`coverage.hpp`), the text file format
-  (`io.hpp`), and the exact Kleitman-Spencer construction for strength-2,
-  2-symbol covering arrays (`kleitman_spencer.hpp`).
+  (`array.hpp`; uniform and mixed-level, i.e. each column has its own order), coverage checking (`coverage.hpp`), the text file format
+  (`io.hpp`), the exact Kleitman-Spencer construction for strength-2,
+  2-symbol covering arrays (`kleitman_spencer.hpp`), and the Deterministic
+  Density Algorithm, a greedy generator for any strength and mixed levels
+  (`dda.hpp`). Two small helper modules are shared by those: combinations
+  (`combination.hpp`: enumeration, binomials, colex ranking) and tuples
+  (`tuple.hpp`: mixed-radix numbering, sizes, enumeration).
 - `tools/covarray_cli.cpp` — the `covarray_cli` command-line tool.
 - `tests/` — GoogleTest suite.
 - `third_party/googletest/` — the vendored GoogleTest sources the test
@@ -60,27 +64,54 @@ continuing, so a violation always fails the test run it happens in.
 
 ```
 covarray_cli verify <file> [--all-columns] [--write-missing]
+covarray_cli dda <t> <v^m>... [<outfile>] [--inflation <c>]
 covarray_cli kleitman-spencer-rows <k>
-covarray_cli kleitman-spencer-construct <k> <outfile>
-covarray_cli kleitman-spencer-max-columns <n> <outfile>
-covarray_cli --help
+covarray_cli kleitman-spencer-construct <k> [<outfile>]
+covarray_cli kleitman-spencer-max-columns <n> [<outfile>]
+covarray_cli --help          # also -h, and what running with no arguments prints
 covarray_cli --version
 ```
 
 `verify` checks that `<file>` (the project's `N k v^k t` text format, see
-`include/covarray/io.hpp`) is a covering array. Exit status: `0` if it is,
-`1` if it is not, `2` on a usage or parse error.
+`include/covarray/io.hpp`) is a covering array. Mixed-level arrays, where
+columns have different numbers of symbols, list one `v^m` group per run of
+columns instead -- e.g. `6 3 2^2 3^1 2` is 6 rows, 3 columns (two with 2
+symbols, then one with 3), strength 2 -- and are verified the same way.
+Exit status: `0` if it is a covering array, `1` if it is not, `2` on a usage
+or parse error.
 
 - `--all-columns` checks every column combination instead of halting at the
   first one missing a tuple.
 - `--write-missing` writes every deficient combination found to
-  `N<rows>k<columns>v<order>^<columns>t<strength>.missing` (columns and
-  symbols are both 0-indexed in that report).
+  `N<rows>k<columns>v<orders>t<strength>.missing` (columns and symbols are
+  both 0-indexed in that report). `<orders>` is `v^k` for a uniform array,
+  e.g. `N4k3v2^3t2.missing`, or for a mixed-level one its `v^m` groups joined
+  by `_`, e.g. `N5k3v2^2_3^1t2.missing`.
 
 Example:
 
 ```bash
 ./build/covarray_cli verify data/instances/CA_N4_k3_v2_t2.txt
+```
+
+`dda` builds a covering array of strength `<t>` with the Deterministic Density
+Algorithm of Colbourn, Cohen and Turban (see `include/covarray/dda.hpp` for the
+algorithm, which parts are the paper's and which a generalization to
+`t > 2`). `--inflation <c>` sets the paper's density inflation factor, a
+number `>= 1` (default 2); it may appear anywhere after `<t>`. The column
+orders are `v^m` groups -- `m` columns of `v` symbols each, in column order --
+so `3^4 2^2` is four 3-symbol columns followed by two binary ones. The last
+argument is `<outfile>` unless it contains `^`, in which case it is a `v^m`
+group -- so an output name cannot contain `^`. The result is deterministic:
+the same arguments always give the same file. It stores one bit per
+interaction (`C(k, t) * v^t` when uniform) plus a table of per-column-subset
+symbol counts, so it suits problems where those fit in memory. Exit status:
+`0` on success, `2` on a usage or parse error (including a strength larger
+than the number of columns, and an inflation below 1).
+
+```bash
+./build/covarray_cli dda 2 3^4 2^2 ca.txt     # mixed-level, strength 2
+./build/covarray_cli verify ca.txt
 ```
 
 The three `kleitman-spencer-*` commands build exact, optimal
@@ -89,12 +120,23 @@ and Spencer's 1973 result -- see `include/covarray/kleitman_spencer.hpp`.
 Exit status: `0` on success, `2` on a usage or parse error (including
 `k < 2` or `n < 4`, which have no valid array to build).
 
+`dda`, `kleitman-spencer-construct` and `kleitman-spencer-max-columns` write
+the array to `<outfile>` when it is given, and print a one-line status on
+stdout. Without `<outfile>` they print the array itself to stdout, in the same
+text format, and send the status line to stderr, so stdout can be piped or
+redirected:
+
+```bash
+./build/covarray_cli dda 2 3^4 2^2 > ca.txt     # same file as passing ca.txt
+./build/covarray_cli kleitman-spencer-construct 10 > ca.txt
+```
+
 - `kleitman-spencer-rows <k>` prints the fewest rows any `CA(N; 2, k, 2)`
   can have.
-- `kleitman-spencer-construct <k> <outfile>` writes a `CA(N; 2, k, 2)`
-  with that many rows.
-- `kleitman-spencer-max-columns <n> <outfile>` writes a `CA(n; 2, k, 2)`
-  with the most columns any such array can have in `n` rows.
+- `kleitman-spencer-construct <k> [<outfile>]` writes (or prints) a
+  `CA(N; 2, k, 2)` with that many rows.
+- `kleitman-spencer-max-columns <n> [<outfile>]` writes (or prints) a
+  `CA(n; 2, k, 2)` with the most columns any such array can have in `n` rows.
 
 Example:
 

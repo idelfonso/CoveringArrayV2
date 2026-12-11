@@ -21,12 +21,23 @@ N k v^k t
 
 `#` and DIMACS-style `c `-prefixed lines are comments.
 
+Mixed-level arrays (columns with different orders) replace `v^k` with one
+`v^m` group per run of columns, in column order: `N k v1^m1 v2^m2 ... t`, with
+the exponents summing to `k`. Column `c`'s symbols are `0..v_c-1` and its
+wildcard is `v_c`. See `include/covarray/io.hpp`.
+
 ### Naming convention
 
 `CA_N<rows>_k<columns>_v<order>_t<strength>.txt`, e.g. `CA_N4_k3_v2_t2.txt` is
 CA(4; 2, 3, 2). Add a short `c` comment line at the top of new files noting
 where the instance came from (hand-built, a known optimal array from the
 literature, a specific generator run, etc.).
+
+`CA_N6_k3_v2^2_3^1_t2.txt` is a mixed-level example, MCA(6; 2, 2^2 3^1):
+the one instance here whose columns do not all share one order. For a
+mixed-level array the `v<order>` part of the name is its `v^m` groups joined
+by `_` (`v2^2_3^1`), the same spelling `covarray_cli verify --write-missing`
+uses in its report filename.
 
 ### Usage
 
